@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pronuntiatio · Estação de Voz</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: uma mesa de gravação; o gravador no topo, o laudo da voz embaixo. Mesmos tokens do Laboratório de Leitura. */
+:root{
+  --bg:#F1F2EE; --surface:#FAFAF7; --ink:#1B2220; --muted:#5D6864; --line:#D6DAD3; --field:#7E8883;
+  --accent:#1E5B57; --accent-ink:#FFFFFF; --accent-soft:rgba(30,91,87,.10); --rec:#B23A32;
+  --good:#2F7A45; --warn:#875810; --bad:#B23A32; --pace:rgba(176,122,42,.22);
+  --f-read:"Newsreader", Georgia, serif; --f-ui:"IBM Plex Sans", system-ui, sans-serif; --f-num:"IBM Plex Mono", ui-monospace, monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#111513; --surface:#181D1B; --ink:#E4E8E3; --muted:#9AA59F; --line:#2B3330; --field:#68736E;
+  --accent:#74B3AA; --accent-ink:#0E1412; --accent-soft:rgba(116,179,170,.14); --rec:#E5776E;
+  --good:#6CC08A; --warn:#E0A84A; --bad:#E5776E; --pace:rgba(217,166,83,.20); color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--f-ui);padding:0 max(16px,env(safe-area-inset-left,0px))}
+main{max-width:920px;margin:0 auto;padding-block:28px 72px;display:flex;flex-direction:column;gap:26px}
+h1,h2,h3{font-family:var(--f-read);font-weight:500;margin:0;letter-spacing:-.01em;text-wrap:balance}
+h1{font-size:30px;line-height:1.15} h2{font-size:22px} h3{font-family:var(--f-ui);font-size:15px;font-weight:600}
+p{margin:0}
+.eyebrow{font-size:11.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.muted{color:var(--muted)} .small{font-size:13px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:20px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.btn{font:inherit;font-weight:500;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:9px 15px;border-radius:7px;cursor:pointer;min-height:40px}
+.btn:hover{border-color:var(--accent)} .btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.rec{background:var(--rec);border-color:var(--rec);color:#fff}
+.btn:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.clock{font-family:var(--f-num);font-size:34px;font-variant-numeric:tabular-nums}
+.meter{height:8px;background:var(--line);border-radius:4px;overflow:hidden;flex:1;min-width:120px}
+.meter > i{display:block;height:100%;width:0;background:var(--accent);transition:width .08s linear}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--line)} .dot.on{background:var(--rec);animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion: reduce){.dot.on{animation:none}.meter > i{transition:none}}
+canvas{width:100%;display:block;border-radius:6px;background:var(--bg)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(200px,100%),1fr));gap:12px}
+.kpi{border:1px solid var(--line);border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:3px;background:var(--surface)}
+.kpi .v{font-family:var(--f-num);font-size:24px;font-variant-numeric:tabular-nums}
+.kpi .l{font-size:12.5px;color:var(--muted)} .kpi .x{font-size:12.5px}
+.notice{border-left:3px solid var(--accent);padding:10px 14px;background:var(--surface);border-radius:0 8px 8px 0}
+.notice.warn{border-color:var(--warn)}
+table{border-collapse:collapse;width:100%;font-size:14px} th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line)}
+th{font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.04em;text-transform:uppercase} td.n{text-align:right;font-family:var(--f-num)}
+.scrollx{overflow-x:auto}
+textarea{width:100%;min-height:70px;font:12px var(--f-num);background:var(--bg);color:var(--ink);border:1px solid var(--field);border-radius:7px;padding:8px}
+ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+</style>
+</head>
+<body>
+<main>
+  <header class="stack" style="display:flex;flex-direction:column;gap:8px">
+    <span class="eyebrow">Pronuntiatio · Laboratório de Leitura</span>
+    <h1>Estação de Voz</h1>
+    <p class="muted">Grava a sua voz enquanto você disputa no Laboratório e mede a entrega: altura e variação da voz, entonação no fim das frases, volume, pausas e velocidade. Tudo é calculado aqui no seu computador; o áudio não sai daqui nem fica guardado.</p>
+  </header>
+
+  <section class="panel" aria-labelledby="g-t">
+    <div class="row" style="justify-content:space-between">
+      <h2 id="g-t">Gravação</h2>
+      <div class="row"><span class="dot" id="dot" aria-hidden="true"></span><span class="small muted" id="status">Pronta para gravar.</span></div>
+    </div>
+    <div class="row" style="gap:18px">
+      <button class="btn primary" id="rec">Gravar</button>
+      <span class="clock" id="clock">0:00</span>
+      <div class="meter" aria-hidden="true"><i id="meter"></i></div>
+    </div>
+    <canvas id="live" height="120" aria-label="Altura da sua voz nos últimos 20 segundos"></canvas>
+    <p class="small muted">A linha mostra a altura da sua voz nos últimos 20 segundos. Uma linha quase reta é sinal de fala monótona.</p>
+    <details>
+      <summary class="small" style="cursor:pointer;color:var(--accent);font-weight:500">Como usar com o Laboratório</summary>
+      <ol class="small" style="margin-top:8px">
+        <li>Abra esta página e o Laboratório lado a lado, cada um na sua janela do Chrome.</li>
+        <li>Clique em <b>Gravar</b> aqui antes de começar a disputa. Na primeira vez, o Chrome pede permissão para o microfone.</li>
+        <li>Faça a disputa normalmente no Laboratório, respondendo com <b>Falar</b>. Se o Laboratório lê as perguntas em voz alta, use fones de ouvido.</li>
+        <li>Ao terminar, clique em <b>Parar</b> e depois em <b>Copiar para o Laboratório</b>. Na avaliação da disputa, cole em <b>Análise da voz</b>.</li>
+      </ol>
+    </details>
+    <div class="row small"><label class="btn" for="arquivo" style="display:inline-flex;align-items:center">Analisar um arquivo de áudio</label><input type="file" id="arquivo" accept="audio/*" hidden><span class="muted">Por exemplo, uma gravação feita no celular.</span></div>
+  </section>
+
+  <section id="laudo" hidden></section>
+
+  <section class="stack" id="hist-s" hidden style="display:flex;flex-direction:column;gap:10px">
+    <h2>Gravações anteriores</h2>
+    <div class="panel scrollx" id="hist"></div>
+  </section>
+</main>
+
+<script>
+/* ===== Motor de análise da voz (compartilhado pela Estação de Voz e pelo Laboratório) =====
+   Entrada: quadros de 20 ms com intensidade (dB) e altura (Hz, 0 = sem voz).
+   Saída: métricas de entrega oral. Nada aqui depende do navegador. */
+const VOZ = (() => {
+  const QUADRO = 0.02;                       /* segundos por quadro */
+  const SR = 16000;                          /* taxa interna de análise */
+  const pct = (a, p) => { if (!a.length) return null; const s = Float64Array.from(a).sort(); return s[Math.min(s.length - 1, Math.max(0, Math.floor(p / 100 * (s.length - 1))))]; };
+  const media = a => a.length ? a.reduce((s, v) => s + v, 0) / a.length : null;
+  const dp = a => { if (a.length < 2) return null; const m = media(a); return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / a.length); };
+  const st = (f, ref) => 12 * Math.log2(f / ref);
+
+  /* ---- altura: método de McLeod (NSDF), quadro de 40 ms, 60–500 Hz ---- */
+  const W = 640, TMIN = Math.floor(SR / 500), TMAX = Math.ceil(SR / 60);
+  function alturaQuadro(x, off) {
+    let e = 0; for (let j = 0; j < W; j++) e += x[off + j] * x[off + j];
+    if (e < 1e-7) return [0, 0];
+    const n = new Float32Array(TMAX + 2);
+    for (let t = TMIN - 1; t <= TMAX + 1; t++) {
+      let ac = 0, m = 0;
+      for (let j = 0; j < W - t; j++) { const a = x[off + j], b = x[off + j + t]; ac += a * b; m += a * a + b * b; }
+      n[t] = m > 0 ? 2 * ac / m : 0;
+    }
+    /* máximos-chave depois do primeiro cruzamento negativo */
+    let t = TMIN; while (t <= TMAX && n[t] > 0) t++;
+    const picos = []; let best = 0;
+    while (t <= TMAX) {
+      while (t <= TMAX && n[t] <= 0) t++;
+      let pt = -1, pv = -1;
+      while (t <= TMAX && n[t] > 0) { if (n[t] > pv) { pv = n[t]; pt = t; } t++; }
+      if (pt > 0) { picos.push([pt, pv]); if (pv > best) best = pv; }
+    }
+    const esc = picos.find(([, v]) => v >= 0.9 * best);
+    if (!esc || best < 0.6) return [0, best];
+    const [k] = esc, a = n[k - 1], b = n[k], c = n[k + 1];
+    const den = a - 2 * b + c, d = den ? 0.5 * (a - c) / den : 0;
+    return [SR / (k + d), b];
+  }
+  /* um quadro de 20 ms começando na amostra i: [dB, Hz] */
+  const PRECISA = W + TMAX + 2, HOP = SR * QUADRO;
+  function quadro(x, i) {
+    let s = 0; for (let j = 0; j < HOP * 2; j++) s += x[i + j] * x[i + j];
+    const db = 10 * Math.log10(s / (HOP * 2) + 1e-10);
+    const [hz, clar] = db > -55 ? alturaQuadro(x, i) : [0, 0];
+    return [Math.max(-100, db), clar >= 0.8 && hz >= 60 && hz <= 500 ? hz : 0];
+  }
+  /* sinal mono a 16 kHz -> quadros de 20 ms */
+  function quadrosDe(x, t0 = 0) {
+    const out = { t0, db: [], f0: [] };
+    for (let i = 0; i + PRECISA <= x.length; i += HOP) { const [d, f] = quadro(x, i); out.db.push(d); out.f0.push(f); }
+    return out;
+  }
+  /* versão contínua, para o microfone: recebe pedaços já a 16 kHz e vai soltando quadros */
+  function fluxo(t0) {
+    let buf = new Float32Array(0), pos = 0;
+    const Q = { t0, db: [], f0: [] };
+    return {
+      Q,
+      push(chunk) {
+        const nb = new Float32Array(buf.length - pos + chunk.length); nb.set(buf.subarray(pos)); nb.set(chunk, buf.length - pos); buf = nb; pos = 0;
+        while (pos + PRECISA <= buf.length) { const [d, f] = quadro(buf, pos); Q.db.push(d); Q.f0.push(f); pos += HOP; }
+      }
+    };
+  }
+  /* reamostragem simples com filtro passa-baixa (para microfones a 44,1/48 kHz) */
+  function reamostrar(x, sr) {
+    if (sr === SR) return x;
+    const r = sr / SR, n = Math.floor(x.length / r), y = new Float32Array(n), k = Math.max(1, Math.round(r));
+    for (let i = 0; i < n; i++) { const c = Math.floor(i * r); let s = 0, m = 0; for (let j = -k; j <= k; j++) { const v = x[c + j]; if (v !== undefined) { s += v; m++; } } y[i] = s / m; }
+    return y;
+  }
+
+  /* limiar de fala da sessão inteira (adapta ao ruído do ambiente) */
+  function limiar(db) {
+    const piso = pct(db, 10), topo = pct(db, 95);
+    return Math.max(piso + 12, topo - 32);
+  }
+  /* máscara de fala: preenche buracos curtos (consoantes) e remove estalos */
+  function mascara(db, thr) {
+    const m = db.map(d => d > thr);
+    const fill = Math.round(0.16 / QUADRO), blip = Math.round(0.08 / QUADRO);
+    for (let i = 0; i < m.length;) { if (!m[i]) { let j = i; while (j < m.length && !m[j]) j++; if (i > 0 && j < m.length && j - i <= fill) for (let k = i; k < j; k++) m[k] = true; i = j; } else i++; }
+    for (let i = 0; i < m.length;) { if (m[i]) { let j = i; while (j < m.length && m[j]) j++; if (j - i < blip) for (let k = i; k < j; k++) m[k] = false; i = j; } else i++; }
+    return m;
+  }
+  const corridas = (m, val) => { const r = []; for (let i = 0; i < m.length;) { if (m[i] === val) { let j = i; while (j < m.length && m[j] === val) j++; r.push([i, j]); i = j; } else i++; } return r; };
+
+  /* ---- métricas de um trecho (índices de quadros [a, b)) ---- */
+  function metricas(Q, a = 0, b = Q.db.length, thr = limiar(Q.db), refHz = null) {
+    const db = Q.db.slice(a, b), f0 = Q.f0.slice(a, b);
+    const fala = mascara(db, thr);
+    const ini = fala.indexOf(true), fim = fala.lastIndexOf(true);
+    if (ini < 0) return null;
+    const falaQ = fala.filter(Boolean).length;
+    /* pausas internas */
+    const pausas = corridas(fala.slice(ini, fim + 1), false).map(([i, j]) => ({ ini: ini + i, dur: (j - i) * QUADRO })).filter(p => p.dur >= 0.25);
+    /* frases: blocos de fala separados por pausas de 0,4 s ou mais */
+    const frases = []; { let s = ini; for (const p of pausas.filter(p => p.dur >= 0.4)) { frases.push([s, p.ini]); s = p.ini + Math.round(p.dur / QUADRO); } frases.push([s, fim + 1]); }
+    /* altura */
+    const vz = []; for (let i = 0; i < f0.length; i++) if (fala[i] && f0[i] > 0) vz.push(f0[i]);
+    const medHz = pct(vz, 50), ref = refHz || medHz;
+    const sts = vz.map(f => st(f, ref));
+    /* entonação no fim de cada frase: variação da altura nos últimos 0,4 s com voz */
+    const finais = [];
+    for (const [s, e] of frases) {
+      const idx = []; for (let i = e - 1; i >= s && idx.length < 20; i--) if (f0[i] > 0) idx.unshift(i);
+      if (idx.length < 8 || (e - s) * QUADRO < 0.6) continue;
+      const xs = idx.map(i => i * QUADRO), ys = idx.map(i => st(f0[i], ref)), mx = media(xs), my = media(ys);
+      const inc = xs.reduce((acc, x, k) => acc + (x - mx) * (ys[k] - my), 0) / (xs.reduce((acc, x) => acc + (x - mx) ** 2, 0) || 1);
+      finais.push(inc * (xs[xs.length - 1] - xs[0]));
+    }
+    /* volume: variação e perda de força no fim das frases */
+    const dbFala = db.filter((_, i) => fala[i]);
+    const quedas = frases.filter(([s, e]) => (e - s) * QUADRO >= 0.8).map(([s, e]) => { const fimN = Math.round(0.3 / QUADRO); return media(db.slice(e - fimN, e)) - media(db.slice(s, e - fimN)); });
+    /* sílabas: picos de intensidade com voz e proeminência de 2 dB (método de De Jong e Wempe, simplificado) */
+    const sm = db.map((_, i) => media(db.slice(Math.max(0, i - 1), i + 2)));
+    let sil = 0, ultimo = -99;
+    for (let i = 1; i < sm.length - 1; i++) {
+      if (!fala[i] || !(f0[i] > 0) || !(sm[i] >= sm[i - 1] && sm[i] > sm[i + 1])) continue;
+      let l = i, r = i; while (l > 0 && sm[l - 1] <= sm[l] && i - l < 10) l--; while (r < sm.length - 1 && sm[r + 1] <= sm[r] && r - i < 10) r++;
+      if (sm[i] - Math.max(sm[l], sm[r]) >= 2 && i - ultimo >= 4) { sil++; ultimo = i; }
+    }
+    /* vogal sustentada com altura plana (candidato a "é…", "ã…"): 0,35 s ou mais */
+    let planas = 0;
+    for (const [i, j] of corridas(f0.map((f, k) => f > 0 && fala[k]), true)) {
+      if ((j - i) * QUADRO < 0.35) continue;
+      const seg = f0.slice(i, j).map(f => st(f, ref)), segDb = db.slice(i, j);
+      if (dp(seg) < 0.6 && dp(segDb) < 2.5) planas++;
+    }
+    const tempoFala = falaQ * QUADRO, durTotal = (fim - ini + 1) * QUADRO;
+    const longas = pausas.filter(p => p.dur >= 1.2);
+    return {
+      duracao: +durTotal.toFixed(2), tempoFala: +tempoFala.toFixed(2),
+      alturaHz: medHz ? +medHz.toFixed(1) : null,
+      variacaoSt: sts.length > 10 ? +dp(sts).toFixed(2) : null,
+      faixaSt: sts.length > 10 ? +(pct(sts, 95) - pct(sts, 5)).toFixed(2) : null,
+      finais: { total: finais.length, queda: finais.filter(v => v < -1.5).length, plana: finais.filter(v => v >= -1.5 && v <= 1.5).length, subida: finais.filter(v => v > 1.5).length },
+      volumeVarDb: dbFala.length > 10 ? +dp(dbFala).toFixed(2) : null,
+      quedaFinalDb: quedas.length ? +media(quedas).toFixed(2) : null,
+      silabasSeg: tempoFala > 1 ? +(sil / tempoFala).toFixed(2) : null,
+      pausas: pausas.length, pausasLongas: longas.length, maiorPausa: pausas.length ? +Math.max(...pausas.map(p => p.dur)).toFixed(2) : 0,
+      tempoPausado: +pausas.reduce((s, p) => s + p.dur, 0).toFixed(2),
+      frases: frases.length, vogaisPlanas: planas
+    };
+  }
+
+  /* ---- exportação compacta: 20 ms por quadro, altura em centésimos de semitom acima de 50 Hz ---- */
+  function b64(u8) { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+  function deB64(t) { const s = atob(t), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+  function exportar(Q) {
+    const f = new Int16Array(Q.f0.length), d = new Int8Array(Q.db.length);
+    for (let i = 0; i < Q.f0.length; i++) { f[i] = Q.f0[i] > 0 ? Math.round(1200 * Math.log2(Q.f0[i] / 50)) : 0; d[i] = Math.max(-100, Math.min(0, Math.round(Q.db[i]))); }
+    return { formato: "estacao-voz", v: 1, inicio: Q.t0, quadroMs: QUADRO * 1000, limiar: +limiar(Q.db).toFixed(1), f0: b64(new Uint8Array(f.buffer)), db: b64(new Uint8Array(d.buffer)) };
+  }
+  function importar(o) {
+    if (!o || o.formato !== "estacao-voz" || o.v !== 1) throw new Error("formato");
+    const fb = deB64(o.f0), db8 = deB64(o.db);
+    const f = new Int16Array(fb.buffer, fb.byteOffset, fb.byteLength >> 1), d = new Int8Array(db8.buffer, db8.byteOffset, db8.byteLength);
+    return { t0: o.inicio, limiar: o.limiar, f0: Array.from(f, c => c > 0 ? 50 * 2 ** (c / 1200) : 0), db: Array.from(d) };
+  }
+  /* índices dos quadros que caem dentro de janelas de horário (ms desde 1970) */
+  function janela(Q, t0, t1) { return [Math.max(0, Math.floor((t0 - Q.t0) / (QUADRO * 1000))), Math.min(Q.db.length, Math.ceil((t1 - Q.t0) / (QUADRO * 1000)))]; }
+  /* métricas somando várias janelas (ex.: os trechos em que o ditado esteve ligado numa resposta) */
+  function metricasJanelas(Q, janelas, refHz) {
+    const db = [], f0 = [];
+    for (const [t0, t1] of janelas) { const [a, b] = janela(Q, t0, t1); if (b > a) { if (db.length) { for (let k = 0; k < 10; k++) { db.push(-100); f0.push(0); } } db.push(...Q.db.slice(a, b)); f0.push(...Q.f0.slice(a, b)); } }
+    if (!db.length) return null;
+    return metricas({ db, f0 }, 0, db.length, Q.limiar ?? limiar(Q.db), refHz);
+  }
+  return { SR, QUADRO, quadrosDe, fluxo, reamostrar, limiar, metricas, metricasJanelas, exportar, importar, janela };
+})();
+if (typeof module !== "undefined") module.exports = VOZ;
+
+</script>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const n = (x, d = 0) => x == null ? "–" : Number(x).toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtT = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } } };
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+/* ---------- gravação contínua ---------- */
+const G = { on: false };
+async function gravar() {
+  if (G.on) return parar();
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } }); }
+  catch (e) { $("#status").textContent = e.name === "NotAllowedError" ? "O Chrome não liberou o microfone. Clique no cadeado da barra de endereço e permita o microfone." : "Não encontrei um microfone."; return; }
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1), mute = ctx.createGain(); mute.gain.value = 0;
+  const r = ctx.sampleRate / VOZ.SR; let carry = new Float32Array(0), t0 = null;
+  const F = { f: null };
+  proc.onaudioprocess = ev => {
+    const x = ev.inputBuffer.getChannelData(0);
+    if (t0 == null) { t0 = Date.now() - Math.round(x.length / ctx.sampleRate * 1000); F.f = VOZ.fluxo(t0); G.fluxo = F.f; }
+    /* reamostra só múltiplos inteiros da razão, guardando o resto para o próximo pedaço */
+    const all = new Float32Array(carry.length + x.length); all.set(carry); all.set(x, carry.length);
+    const usar = Math.floor(Math.floor(all.length / r) * r);
+    F.f.push(VOZ.reamostrar(all.subarray(0, usar), ctx.sampleRate));
+    carry = all.slice(usar);
+    let s = 0; for (const v of x) s += v * v; G.nivel = Math.sqrt(s / x.length);
+  };
+  src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+  Object.assign(G, { on: true, stream, ctx, proc, inicio: Date.now() });
+  $("#rec").textContent = "Parar"; $("#rec").className = "btn rec"; $("#dot").classList.add("on");
+  $("#status").textContent = "Gravando. Pode deixar esta janela em segundo plano.";
+  $("#laudo").hidden = true;
+  G.tick = setInterval(tela, 200);
+}
+function parar() {
+  clearInterval(G.tick);
+  try { G.proc.disconnect(); G.stream.getTracks().forEach(t => t.stop()); G.ctx.close(); } catch (e) { }
+  G.on = false; $("#rec").textContent = "Gravar"; $("#rec").className = "btn primary"; $("#dot").classList.remove("on"); $("#meter").style.width = "0";
+  const Q = G.fluxo && G.fluxo.Q;
+  if (!Q || Q.db.length < 50) { $("#status").textContent = "Gravação curta demais para analisar."; return; }
+  $("#status").textContent = "Gravação encerrada.";
+  laudo(Q, { origem: "gravacao" });
+}
+function tela() {
+  $("#clock").textContent = fmtT((Date.now() - G.inicio) / 1000);
+  $("#meter").style.width = Math.min(100, Math.max(0, (20 * Math.log10((G.nivel || 0) + 1e-6) + 60) * 1.8)) + "%";
+  const Q = G.fluxo && G.fluxo.Q; if (Q) desenha($("#live"), Q.f0.slice(-1000), Q.db.slice(-1000));
+}
+/* curva de altura em semitons (em torno da mediana) */
+function desenha(cv, f0, db, alto = 120) {
+  const w = cv.clientWidth || 600, dpr = window.devicePixelRatio || 1; cv.width = w * dpr; cv.height = alto * dpr;
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, alto);
+  const vz = f0.filter(f => f > 0); if (vz.length < 5) { g.fillStyle = css("--muted"); g.font = "13px " + css("--f-ui"); g.fillText("Fale para ver a curva da sua voz.", 12, alto / 2); return; }
+  const med = [...vz].sort((a, b) => a - b)[vz.length >> 1], R = 12;
+  g.strokeStyle = css("--line"); g.lineWidth = 1; g.setLineDash([3, 4]);
+  for (const s of [-6, 0, 6]) { const y = alto / 2 - s / R * (alto / 2 - 8); g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+  g.setLineDash([]); g.fillStyle = css("--muted"); g.font = "11px " + css("--f-num"); g.fillText("+6 st", 4, alto / 2 - 6 / R * (alto / 2 - 8) - 3); g.fillText("−6 st", 4, alto / 2 + 6 / R * (alto / 2 - 8) - 3);
+  g.strokeStyle = css("--accent"); g.lineWidth = 2; g.beginPath(); let on = false;
+  f0.forEach((f, i) => { const x = i / Math.max(1, f0.length - 1) * w; if (f > 0) { const s = Math.max(-R, Math.min(R, 12 * Math.log2(f / med))); const y = alto / 2 - s / R * (alto / 2 - 8); on ? g.lineTo(x, y) : g.moveTo(x, y); on = true; } else on = false; });
+  g.stroke();
+}
+
+/* ---------- arquivo de áudio ---------- */
+$("#arquivo").addEventListener("change", async e => {
+  const f = e.target.files[0]; if (!f) return;
+  $("#status").textContent = "Analisando o arquivo…";
+  try {
+    const buf = await f.arrayBuffer();
+    const off = new OfflineAudioContext(1, 1, VOZ.SR);
+    const audio = await off.decodeAudioData(buf);
+    const len = Math.ceil(audio.duration * VOZ.SR), oc = new OfflineAudioContext(1, len, VOZ.SR), s = oc.createBufferSource();
+    s.buffer = audio; s.connect(oc.destination); s.start(); const out = await oc.startRendering();
+    const t0 = f.lastModified - Math.round(audio.duration * 1000);
+    const Q = VOZ.quadrosDe(out.getChannelData(0), t0);
+    $("#status").textContent = `Arquivo analisado: ${f.name}.`;
+    laudo(Q, { origem: "arquivo", nome: f.name });
+  } catch (err) { console.warn(err); $("#status").textContent = "Não consegui ler esse arquivo de áudio. Tente MP3, M4A, WAV ou OGG."; }
+  e.target.value = "";
+});
+
+/* ---------- laudo ---------- */
+const EXPL = {
+  variacaoSt: "Quanto a altura da sua voz sobe e desce. Valores baixos soam monótonos; a fala viva varia mais.",
+  faixaSt: "Distância entre os tons mais graves e mais agudos que você usou (sem os extremos).",
+  alturaHz: "Altura típica da sua voz. Para acompanhar ao longo das semanas se você está falando mais grave.",
+  finais: "Como a voz termina as frases. Cair no fim soa afirmativo e seguro; subir soa como pergunta ou dúvida.",
+  volumeVarDb: "Quanto o seu volume varia. Variar é o que cria ênfase; volume muito constante cansa.",
+  quedaFinalDb: "Diferença de volume no fim das frases. Muito negativa: você perde força ao terminar a ideia.",
+  silabasSeg: "Velocidade só enquanto você fala, sem contar as pausas (estimativa por picos de energia).",
+  pausas: "Silêncios de 0,25 s ou mais. Longos (1,2 s ou mais) no meio de uma ideia costumam ser hesitação.",
+  vogaisPlanas: "Sons sustentados com altura plana, como “é…” ou “ã…”. Detecção experimental."
+};
+function cards(m, base) {
+  const cmp = (k, menorMelhor) => { if (!base || base[k] == null || m[k] == null) return ""; const d = m[k] - base[k]; if (Math.abs(d) < Math.abs(base[k]) * .05) return `<span class="x muted">igual à sua média recente</span>`; const bom = menorMelhor ? d < 0 : d > 0; return `<span class="x" style="color:var(${bom ? "--good" : "--warn"})">${d > 0 ? "acima" : "abaixo"} da sua média (${n(base[k], 1)})</span>`; };
+  const f = m.finais || {};
+  const card = (v, l, k, x = "") => `<div class="kpi" title="${esc(EXPL[k] || "")}"><span class="v">${v}</span><span class="l">${l}</span>${x}</div>`;
+  return `<div class="grid">
+    ${card(n(m.variacaoSt, 1) + " st", "variação da altura", "variacaoSt", cmp("variacaoSt", false))}
+    ${card(n(m.faixaSt, 1) + " st", "faixa da altura", "faixaSt", cmp("faixaSt", false))}
+    ${card(n(m.alturaHz) + " Hz", "altura típica", "alturaHz", cmp("alturaHz", true))}
+    ${card(f.total ? `${f.queda}/${f.total}` : "–", "frases terminando em queda", "finais", f.total ? `<span class="x muted">${f.subida} subindo · ${f.plana} planas</span>` : "")}
+    ${card(n(m.volumeVarDb, 1) + " dB", "variação do volume", "volumeVarDb", cmp("volumeVarDb", false))}
+    ${card(n(m.quedaFinalDb, 1) + " dB", "volume no fim das frases", "quedaFinalDb")}
+    ${card(n(m.silabasSeg, 1), "sílabas por segundo", "silabasSeg", cmp("silabasSeg", false))}
+    ${card(`${m.pausas}`, "pausas", "pausas", `<span class="x muted">${m.pausasLongas} longas · maior ${n(m.maiorPausa, 1)} s</span>`)}
+    ${card(`${m.vogaisPlanas}`, "possíveis “é…”", "vogaisPlanas")}
+  </div>`;
+}
+function laudo(Q, info) {
+  const m = VOZ.metricas(Q);
+  const box = $("#laudo"); box.hidden = false;
+  if (!m) { box.innerHTML = `<div class="notice warn">Não encontrei fala nesta gravação. Confira se o microfone certo está selecionado.</div>`; return; }
+  const hist = store.get("estacao-hist", []);
+  const base = (() => { const xs = hist.slice(0, 5).map(h => h.m); if (xs.length < 2) return null; const o = {}; for (const k of ["variacaoSt", "faixaSt", "alturaHz", "volumeVarDb", "silabasSeg"]) { const v = xs.map(x => x[k]).filter(x => x != null); o[k] = v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; } return o; })();
+  const exp = VOZ.exportar(Q), payload = JSON.stringify(exp);
+  hist.unshift({ em: Date.now(), dur: m.duracao, origem: info.origem, nome: info.nome || "", m });
+  store.set("estacao-hist", hist.slice(0, 20));
+  store.set("estacao-ultima", payload.length < 1500000 ? payload : null);
+  box.innerHTML = `<div class="panel">
+    <div class="row" style="justify-content:space-between"><h2>Laudo da voz</h2><span class="small muted">${info.origem === "arquivo" ? esc(info.nome) + " · " : ""}${fmtT(m.duracao)} de fala analisada · ${fmtT(m.tempoFala)} falando</span></div>
+    <canvas id="curva" height="140" aria-label="Curva de altura da gravação inteira"></canvas>
+    ${cards(m, base)}
+    <p class="small muted">Passe o mouse sobre cada número para ver o que ele mede. As comparações usam a média das suas últimas gravações; o mais útil é acompanhar a tendência.</p>
+    ${info.origem === "gravacao" ? `<div class="row"><button class="btn primary" id="copiar">Copiar para o Laboratório</button><button class="btn" id="baixar">Baixar arquivo da análise</button><span class="small muted" id="copiado" role="status"></span></div>
+      <textarea id="payload" readonly hidden aria-label="Resultado para colar no Laboratório"></textarea>` : `<p class="small muted">Arquivos servem para o laudo; para levar as métricas a uma disputa do Laboratório, grave a disputa por aqui.</p>`}
+  </div>`;
+  desenha($("#curva"), Q.f0, Q.db, 140);
+  const cp = $("#copiar");
+  if (cp) {
+    cp.onclick = async () => {
+      try { await navigator.clipboard.writeText(payload); $("#copiado").textContent = "Copiado. Cole na avaliação da disputa, em Análise da voz."; }
+      catch (e) { const ta = $("#payload"); ta.hidden = false; ta.value = payload; ta.select(); $("#copiado").textContent = "Selecione o texto abaixo e copie (Ctrl+C)."; }
+    };
+    $("#baixar").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([payload], { type: "application/json" })); a.download = `estacao-voz-${new Date(Q.t0).toISOString().slice(0, 16).replace(/[:T]/g, "-")}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+  }
+  historico();
+  box.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+function historico() {
+  const h = store.get("estacao-hist", []); if (!h.length) return;
+  $("#hist-s").hidden = false;
+  $("#hist").innerHTML = `<table><thead><tr><th>Quando</th><th>Origem</th><th style="text-align:right">Fala</th><th style="text-align:right">Variação</th><th style="text-align:right">Faixa</th><th style="text-align:right">Altura</th><th style="text-align:right">Síl./s</th><th style="text-align:right">Pausas longas</th></tr></thead><tbody>
+    ${h.map(x => `<tr><td>${new Date(x.em).toLocaleString("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</td><td>${x.origem === "arquivo" ? esc(x.nome || "arquivo") : "gravação"}</td><td class="n">${fmtT(x.m.tempoFala)}</td><td class="n">${n(x.m.variacaoSt, 1)} st</td><td class="n">${n(x.m.faixaSt, 1)} st</td><td class="n">${n(x.m.alturaHz)} Hz</td><td class="n">${n(x.m.silabasSeg, 1)}</td><td class="n">${x.m.pausasLongas}</td></tr>`).join("")}
+  </tbody></table>`;
+}
+$("#rec").addEventListener("click", gravar);
+window.addEventListener("beforeunload", e => { if (G.on) { e.preventDefault(); e.returnValue = ""; } });
+desenha($("#live"), [], []);
+historico();
+</script>
+</body>
+</html>
