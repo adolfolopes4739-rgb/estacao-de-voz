@@ -69,6 +69,7 @@ ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
     </div>
     <div class="row" style="gap:18px">
       <button class="btn primary" id="rec">Gravar</button>
+      <button class="btn" id="pause" hidden aria-pressed="false">Pausar</button>
       <span class="clock" id="clock">0:00</span>
       <div class="meter" aria-hidden="true"><i id="meter"></i></div>
     </div>
@@ -79,7 +80,8 @@ ol{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
       <ol class="small" style="margin-top:8px">
         <li>Abra esta página e o Laboratório lado a lado, cada um na sua janela do Chrome.</li>
         <li>Clique em <b>Gravar</b> aqui antes de começar a disputa. Na primeira vez, o Chrome pede permissão para o microfone.</li>
-        <li>Faça a disputa normalmente no Laboratório, respondendo com <b>Falar</b>. Se o Laboratório lê as perguntas em voz alta, use fones de ouvido.</li>
+        <li>Faça a disputa normalmente no Laboratório, respondendo com <b>Falar</b>. Se o Laboratório lê as perguntas em voz alta, use fones de ouvido ou clique em <b>Pausar</b> aqui enquanto ouve.</li>
+        <li>Silêncios de 3 segundos ou mais (ouvindo a pergunta, pensando) saem da análise sozinhos; não precisa pausar só por isso.</li>
         <li>Ao terminar, clique em <b>Parar</b> e depois em <b>Copiar para o Laboratório</b>. Na avaliação da disputa, cole em <b>Análise da voz</b>.</li>
       </ol>
     </details>
@@ -142,16 +144,18 @@ const VOZ = (() => {
   }
   /* sinal mono a 16 kHz -> quadros de 20 ms */
   function quadrosDe(x, t0 = 0) {
-    const out = { t0, db: [], f0: [] };
+    const out = { t0, db: [], f0: [], trechos: [[0, t0]] };
     for (let i = 0; i + PRECISA <= x.length; i += HOP) { const [d, f] = quadro(x, i); out.db.push(d); out.f0.push(f); }
     return out;
   }
   /* versão contínua, para o microfone: recebe pedaços já a 16 kHz e vai soltando quadros */
   function fluxo(t0) {
     let buf = new Float32Array(0), pos = 0;
-    const Q = { t0, db: [], f0: [] };
+    const Q = { t0, db: [], f0: [], trechos: [[0, t0]] };
     return {
       Q,
+      /* retomada depois de uma pausa: novo trecho começando no horário ms */
+      marca(ms) { buf = new Float32Array(0); pos = 0; if (Q.trechos[Q.trechos.length - 1][0] === Q.db.length) Q.trechos.pop(); Q.trechos.push([Q.db.length, ms]); },
       push(chunk) {
         const nb = new Float32Array(buf.length - pos + chunk.length); nb.set(buf.subarray(pos)); nb.set(chunk, buf.length - pos); buf = nb; pos = 0;
         while (pos + PRECISA <= buf.length) { const [d, f] = quadro(buf, pos); Q.db.push(d); Q.f0.push(f); pos += HOP; }
@@ -243,16 +247,76 @@ const VOZ = (() => {
   /* ---- exportação compacta: 20 ms por quadro, altura em centésimos de semitom acima de 50 Hz ---- */
   function b64(u8) { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
   function deB64(t) { const s = atob(t), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
-  function exportar(Q) {
-    const f = new Int16Array(Q.f0.length), d = new Int8Array(Q.db.length);
-    for (let i = 0; i < Q.f0.length; i++) { f[i] = Q.f0[i] > 0 ? Math.round(1200 * Math.log2(Q.f0[i] / 50)) : 0; d[i] = Math.max(-100, Math.min(0, Math.round(Q.db[i]))); }
-    return { formato: "estacao-voz", v: 1, inicio: Q.t0, quadroMs: QUADRO * 1000, limiar: +limiar(Q.db).toFixed(1), f0: b64(new Uint8Array(f.buffer)), db: b64(new Uint8Array(d.buffer)) };
+  /* ---- trechos: a gravação pode ter pausas (botão Pausar) e silêncios longos (ouvindo a pergunta, pensando) ---- */
+  const trechosDe = Q => (Q.trechos && Q.trechos.length ? Q.trechos : [[0, Q.t0]]);
+  /* corta silêncios de 3 s ou mais (mantém 0,3 s de cada lado) e devolve trechos compactos com horário */
+  function compactar(Q, thr = limiar(Q.db)) {
+    const LONGO = Math.round(3 / QUADRO), MARGEM = Math.round(0.3 / QUADRO);
+    const out = { t0: Q.t0, limiar: thr, db: [], f0: [], trechos: [], cortado: 0 };
+    const tr = trechosDe(Q);
+    tr.forEach(([ini, ms], k) => {
+      const fimT = k + 1 < tr.length ? tr[k + 1][0] : Q.db.length;
+      const m = mascara(Q.db.slice(ini, fimT), thr);
+      /* partes a manter, em índices relativos ao trecho */
+      const manter = []; let s = 0;
+      for (const [a, b] of corridas(m, false)) {
+        if (b - a < LONGO) continue;
+        const e = a === 0 ? 0 : a + MARGEM, r = b === m.length ? m.length : b - MARGEM;
+        if (e > s) manter.push([s, e]);
+        out.cortado += Math.max(0, r - e);
+        s = r;
+      }
+      if (s < m.length) manter.push([s, m.length]);
+      for (const [a, b] of manter) {
+        if (b - a < 5) continue;
+        out.trechos.push([out.db.length, ms + a * QUADRO * 1000]);
+        for (let i = ini + a; i < ini + b; i++) { out.db.push(Q.db[i]); out.f0.push(Q.f0[i]); }
+      }
+    });
+    if (!out.trechos.length) out.trechos.push([0, Q.t0]);
+    out.cortado = +(out.cortado * QUADRO).toFixed(1);
+    return out;
   }
+  /* trechos colados com 0,2 s de silêncio entre eles, para medir só o que importa */
+  function juntar(C) {
+    const db = [], f0 = [], tr = trechosDe(C);
+    tr.forEach(([ini], k) => { const fimT = k + 1 < tr.length ? tr[k + 1][0] : C.db.length; if (fimT <= ini) return; if (db.length) for (let j = 0; j < 10; j++) { db.push(-100); f0.push(0); } for (let i = ini; i < fimT; i++) { db.push(C.db[i]); f0.push(C.f0[i]); } });
+    return { db, f0 };
+  }
+  /* laudo da gravação inteira: sem pausas nem silêncios longos */
+  function metricasSessao(Q) {
+    const thr = Q.limiar ?? limiar(Q.db), C = compactar(Q, thr), J = juntar(C);
+    const m = J.db.length ? metricas(J, 0, J.db.length, thr) : null;
+    if (m) m.cortado = C.cortado;
+    return m;
+  }
+
+  /* ---- exportação compacta: 20 ms por quadro, altura em centésimos de semitom acima de 50 Hz ---- */
+  function b64(u8) { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+  function deB64(t) { const s = atob(t), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+  function exportar(Q) {
+    const thr = Q.limiar ?? limiar(Q.db), C = compactar(Q, thr);
+    const f = new Int16Array(C.f0.length), d = new Int8Array(C.db.length);
+    for (let i = 0; i < C.f0.length; i++) { f[i] = C.f0[i] > 0 ? Math.round(1200 * Math.log2(C.f0[i] / 50)) : 0; d[i] = Math.max(-100, Math.min(0, Math.round(C.db[i]))); }
+    return { formato: "estacao-voz", v: 2, inicio: Q.t0, quadroMs: QUADRO * 1000, limiar: +thr.toFixed(1), trechos: C.trechos.map(([i, ms]) => [i, Math.round(ms)]), f0: b64(new Uint8Array(f.buffer)), db: b64(new Uint8Array(d.buffer)) };
+  }
+  /* devolve a linha do tempo contínua (silêncio onde houve pausa ou corte), para alinhar com o horário das respostas */
   function importar(o) {
-    if (!o || o.formato !== "estacao-voz" || o.v !== 1) throw new Error("formato");
+    if (!o || o.formato !== "estacao-voz" || (o.v !== 1 && o.v !== 2)) throw new Error("formato");
     const fb = deB64(o.f0), db8 = deB64(o.db);
-    const f = new Int16Array(fb.buffer, fb.byteOffset, fb.byteLength >> 1), d = new Int8Array(db8.buffer, db8.byteOffset, db8.byteLength);
-    return { t0: o.inicio, limiar: o.limiar, f0: Array.from(f, c => c > 0 ? 50 * 2 ** (c / 1200) : 0), db: Array.from(d) };
+    const fi = new Int16Array(fb.buffer, fb.byteOffset, fb.byteLength >> 1), di = new Int8Array(db8.buffer, db8.byteOffset, db8.byteLength);
+    const hz = c => c > 0 ? 50 * 2 ** (c / 1200) : 0;
+    if (o.v === 1) return { t0: o.inicio, limiar: o.limiar, f0: Array.from(fi, hz), db: Array.from(di) };
+    const tr = Array.isArray(o.trechos) && o.trechos.length ? o.trechos : [[0, o.inicio]];
+    const passo = QUADRO * 1000;
+    const ult = tr[tr.length - 1], total = Math.max(0, Math.round((ult[1] - o.inicio) / passo)) + (di.length - ult[0]);
+    if (total > 6 * 3600 / QUADRO) throw new Error("formato");
+    const db = new Array(total).fill(-100), f0 = new Array(total).fill(0);
+    tr.forEach(([ini, ms], k) => {
+      const fimT = k + 1 < tr.length ? tr[k + 1][0] : di.length, base = Math.round((ms - o.inicio) / passo);
+      for (let i = ini; i < fimT; i++) { const j = base + i - ini; if (j >= 0 && j < total) { db[j] = di[i]; f0[j] = hz(fi[i]); } }
+    });
+    return { t0: o.inicio, limiar: o.limiar, f0, db };
   }
   /* índices dos quadros que caem dentro de janelas de horário (ms desde 1970) */
   function janela(Q, t0, t1) { return [Math.max(0, Math.floor((t0 - Q.t0) / (QUADRO * 1000))), Math.min(Q.db.length, Math.ceil((t1 - Q.t0) / (QUADRO * 1000)))]; }
@@ -263,7 +327,7 @@ const VOZ = (() => {
     if (!db.length) return null;
     return metricas({ db, f0 }, 0, db.length, Q.limiar ?? limiar(Q.db), refHz);
   }
-  return { SR, QUADRO, quadrosDe, fluxo, reamostrar, limiar, metricas, metricasJanelas, exportar, importar, janela };
+  return { SR, QUADRO, quadrosDe, fluxo, reamostrar, limiar, metricas, metricasJanelas, metricasSessao, compactar, juntar, exportar, importar, janela };
 })();
 if (typeof module !== "undefined") module.exports = VOZ;
 
@@ -289,6 +353,8 @@ async function gravar() {
   const F = { f: null };
   proc.onaudioprocess = ev => {
     const x = ev.inputBuffer.getChannelData(0);
+    if (G.pausado) { G.nivel = 0; return; }
+    if (G.retomar && F.f) { F.f.marca(Date.now() - Math.round(x.length / ctx.sampleRate * 1000)); carry = new Float32Array(0); G.retomar = false; }
     if (t0 == null) { t0 = Date.now() - Math.round(x.length / ctx.sampleRate * 1000); F.f = VOZ.fluxo(t0); G.fluxo = F.f; }
     /* reamostra só múltiplos inteiros da razão, guardando o resto para o próximo pedaço */
     const all = new Float32Array(carry.length + x.length); all.set(carry); all.set(x, carry.length);
@@ -298,14 +364,22 @@ async function gravar() {
     let s = 0; for (const v of x) s += v * v; G.nivel = Math.sqrt(s / x.length);
   };
   src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
-  Object.assign(G, { on: true, stream, ctx, proc, inicio: Date.now() });
+  Object.assign(G, { on: true, stream, ctx, proc, inicio: Date.now(), pausado: false, retomar: false, pausaDesde: 0, pausaTotal: 0 });
+  const pb = $("#pause"); pb.hidden = false; pb.textContent = "Pausar"; pb.setAttribute("aria-pressed", "false");
   $("#rec").textContent = "Parar"; $("#rec").className = "btn rec"; $("#dot").classList.add("on");
   $("#status").textContent = "Gravando. Pode deixar esta janela em segundo plano.";
   $("#laudo").hidden = true;
   G.tick = setInterval(tela, 200);
 }
+function pausar() {
+  if (!G.on) return;
+  const pb = $("#pause");
+  if (!G.pausado) { G.pausado = true; G.pausaDesde = Date.now(); pb.textContent = "Continuar"; pb.setAttribute("aria-pressed", "true"); $("#dot").classList.remove("on"); $("#status").textContent = "Pausada. O que vier agora não entra na análise."; }
+  else { G.pausaTotal += Date.now() - G.pausaDesde; G.pausado = false; G.retomar = true; pb.textContent = "Pausar"; pb.setAttribute("aria-pressed", "false"); $("#dot").classList.add("on"); $("#status").textContent = "Gravando. Pode deixar esta janela em segundo plano."; }
+}
 function parar() {
   clearInterval(G.tick);
+  $("#pause").hidden = true;
   try { G.proc.disconnect(); G.stream.getTracks().forEach(t => t.stop()); G.ctx.close(); } catch (e) { }
   G.on = false; $("#rec").textContent = "Gravar"; $("#rec").className = "btn primary"; $("#dot").classList.remove("on"); $("#meter").style.width = "0";
   const Q = G.fluxo && G.fluxo.Q;
@@ -314,7 +388,7 @@ function parar() {
   laudo(Q, { origem: "gravacao" });
 }
 function tela() {
-  $("#clock").textContent = fmtT((Date.now() - G.inicio) / 1000);
+  $("#clock").textContent = fmtT((Date.now() - G.inicio - G.pausaTotal - (G.pausado ? Date.now() - G.pausaDesde : 0)) / 1000);
   $("#meter").style.width = Math.min(100, Math.max(0, (20 * Math.log10((G.nivel || 0) + 1e-6) + 60) * 1.8)) + "%";
   const Q = G.fluxo && G.fluxo.Q; if (Q) desenha($("#live"), Q.f0.slice(-1000), Q.db.slice(-1000));
 }
@@ -359,7 +433,7 @@ const EXPL = {
   volumeVarDb: "Quanto o seu volume varia. Variar é o que cria ênfase; volume muito constante cansa.",
   quedaFinalDb: "Diferença de volume no fim das frases. Muito negativa: você perde força ao terminar a ideia.",
   silabasSeg: "Velocidade só enquanto você fala, sem contar as pausas (estimativa por picos de energia).",
-  pausas: "Silêncios de 0,25 s ou mais. Longos (1,2 s ou mais) no meio de uma ideia costumam ser hesitação.",
+  pausas: "Silêncios de 0,25 s ou mais dentro da fala. Longos (1,2 s ou mais) no meio de uma ideia costumam ser hesitação. Silêncios de 3 s ou mais ficam de fora.",
   vogaisPlanas: "Sons sustentados com altura plana, como “é…” ou “ã…”. Detecção experimental."
 };
 function cards(m, base) {
@@ -374,12 +448,12 @@ function cards(m, base) {
     ${card(n(m.volumeVarDb, 1) + " dB", "variação do volume", "volumeVarDb", cmp("volumeVarDb", false))}
     ${card(n(m.quedaFinalDb, 1) + " dB", "volume no fim das frases", "quedaFinalDb")}
     ${card(n(m.silabasSeg, 1), "sílabas por segundo", "silabasSeg", cmp("silabasSeg", false))}
-    ${card(`${m.pausas}`, "pausas", "pausas", `<span class="x muted">${m.pausasLongas} longas · maior ${n(m.maiorPausa, 1)} s</span>`)}
+    ${card(`${m.pausas}`, "pausas", "pausas", `<span class="x muted">${m.pausasLongas} ${m.pausasLongas === 1 ? "longa" : "longas"} · maior ${n(m.maiorPausa, 1)} s</span>`)}
     ${card(`${m.vogaisPlanas}`, "possíveis “é…”", "vogaisPlanas")}
   </div>`;
 }
 function laudo(Q, info) {
-  const m = VOZ.metricas(Q);
+  const m = VOZ.metricasSessao(Q);
   const box = $("#laudo"); box.hidden = false;
   if (!m) { box.innerHTML = `<div class="notice warn">Não encontrei fala nesta gravação. Confira se o microfone certo está selecionado.</div>`; return; }
   const hist = store.get("estacao-hist", []);
@@ -389,14 +463,14 @@ function laudo(Q, info) {
   store.set("estacao-hist", hist.slice(0, 20));
   store.set("estacao-ultima", payload.length < 1500000 ? payload : null);
   box.innerHTML = `<div class="panel">
-    <div class="row" style="justify-content:space-between"><h2>Laudo da voz</h2><span class="small muted">${info.origem === "arquivo" ? esc(info.nome) + " · " : ""}${fmtT(m.duracao)} de fala analisada · ${fmtT(m.tempoFala)} falando</span></div>
+    <div class="row" style="justify-content:space-between"><h2>Laudo da voz</h2><span class="small muted">${info.origem === "arquivo" ? esc(info.nome) + " · " : ""}${fmtT(m.duracao)} analisados · ${fmtT(m.tempoFala)} falando${m.cortado >= 1 ? ` · ${fmtT(m.cortado)} de silêncio longo fora da análise` : ""}</span></div>
     <canvas id="curva" height="140" aria-label="Curva de altura da gravação inteira"></canvas>
     ${cards(m, base)}
     <p class="small muted">Passe o mouse sobre cada número para ver o que ele mede. As comparações usam a média das suas últimas gravações; o mais útil é acompanhar a tendência.</p>
     ${info.origem === "gravacao" ? `<div class="row"><button class="btn primary" id="copiar">Copiar para o Laboratório</button><button class="btn" id="baixar">Baixar arquivo da análise</button><span class="small muted" id="copiado" role="status"></span></div>
       <textarea id="payload" readonly hidden aria-label="Resultado para colar no Laboratório"></textarea>` : `<p class="small muted">Arquivos servem para o laudo; para levar as métricas a uma disputa do Laboratório, grave a disputa por aqui.</p>`}
   </div>`;
-  desenha($("#curva"), Q.f0, Q.db, 140);
+  { const J = VOZ.juntar(VOZ.compactar(Q, Q.limiar ?? VOZ.limiar(Q.db))); desenha($("#curva"), J.f0, J.db, 140); }
   const cp = $("#copiar");
   if (cp) {
     cp.onclick = async () => {
@@ -416,6 +490,7 @@ function historico() {
   </tbody></table>`;
 }
 $("#rec").addEventListener("click", gravar);
+$("#pause").addEventListener("click", pausar);
 window.addEventListener("beforeunload", e => { if (G.on) { e.preventDefault(); e.returnValue = ""; } });
 desenha($("#live"), [], []);
 historico();
